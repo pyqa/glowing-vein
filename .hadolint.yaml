@@ -1,0 +1,4 @@
+ignored:
+  # Apt packages are left unpinned on purpose: each rebuild should pick up
+  # Debian's security fixes for Chromium. The base image tag pins the release.
+  - DL3008
