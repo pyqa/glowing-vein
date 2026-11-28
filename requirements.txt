@@ -1,0 +1,3 @@
+# Test tooling baked into the image. Bump with Dependabot (see .github/dependabot.yml).
+selenium==4.54.0
+pytest==9.2.0

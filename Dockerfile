@@ -1,59 +1,52 @@
-FROM ubuntu:latest
-# Step 2
-# Essential tools and xvfb
-RUN apt-get update
-RUN DEBIAN_FRONTEND="noninteractive" apt-get -y install tzdata
-RUN apt-get install -y \
-    software-properties-common \
-    unzip \
-    curl \
-    xvfb \
-    wget \
-    libfontconfig \
-    gnupg \
-    --no-install-recommends apt-utils \
-    python3-pip \
-    default-jre-headless \
-    libxml2-dev \
-    libxslt-dev \
-    zlib1g-dev \
-    net-tools \
-    default-jre \
-    default-jdk \
-    zip \
-    unzip \
-    build-essential \
-    autoconf \
-    libtool \
-    pkg-config \
-    python3-dev \
-    libglib2.0-0 \
-    apt-utils \
-    libgl1-mesa-dev \
-    libaspell-dev aspell \
-    python3-setuptools
-# Install Chrome / Puppeteer dependencies
-RUN apt-get install -y libpangocairo-1.0-0 \
-    libx11-xcb1 libxcomposite1 libxdamage1 \
-    libxi6 libxtst6 libnss3 libcups2 libxss1 \
-    libxrandr2 libasound2 libatk1.0-0 libgtk-3-0
-# Step 3 - Setup Browsers
-# Install PhantomJS
-RUN wget https://bitbucket.org/ariya/phantomjs/downloads/phantomjs-2.1.1-linux-x86_64.tar.bz2 
-RUN tar xvjf phantomjs-2.1.1-linux-x86_64.tar.bz2 -C /usr/local/share/ 
-RUN ln -sf /usr/local/share/phantomjs-2.1.1-linux-x86_64/bin/phantomjs /usr/local/bin 
-# Install Selenium driver dependency: Chrome
-RUN echo 'deb http://dl.google.com/linux/chrome/deb/ stable main' > /etc/apt/sources.list.d/google-chrome.list &&\
-wget -q -O - https://dl-ssl.google.com/linux/linux_signing_key.pub | apt-key add - &&\
-apt-get update &&\
-apt-get -y install google-chrome-stable
-# Install Selenium Chromedriver
-RUN apt-get -y install unzip &&\
-wget -q https://chromedriver.storage.googleapis.com/85.0.4183.87/chromedriver_linux64.zip &&\
-unzip chromedriver_linux64.zip &&\
-mv chromedriver /usr/bin/chromedriver &&\
-chown root:root /usr/bin/chromedriver &&\
-chmod +x /usr/bin/chromedriver &&\
-rm chromedriver_linux64.zip
-# Install Chromium-browser
-RUN apt-get -y install chromium-browser
+# syntax=docker/dockerfile:1
+#
+# glowing-vein: a small, ready-to-run image for Python + Selenium browser tests.
+#
+#   docker build -t glowing-vein .
+#   docker run --rm --shm-size=1g -v "$PWD:/tests" glowing-vein
+#
+# Chromium and its matching chromedriver come from the Debian archive, so the
+# two always share a version, work on amd64 and arm64, and get Debian security
+# updates on every rebuild. No third-party apt repo or driver download is needed.
+
+ARG PYTHON_VERSION=3.14
+FROM python:${PYTHON_VERSION}-slim-trixie
+
+# Set WITH_JAVA=true to add a headless Java runtime (for Selenium Grid, Allure, etc.).
+ARG WITH_JAVA=false
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    # Point Selenium straight at the packaged driver, so it skips the Selenium
+    # Manager lookup and needs no network access at test time.
+    SE_CHROMEDRIVER=/usr/bin/chromedriver
+
+# One layer for system packages; the apt cache lives in a BuildKit cache mount,
+# so it speeds up rebuilds without ending up in the image.
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+    --mount=type=cache,target=/var/lib/apt,sharing=locked \
+    set -eux; \
+    rm -f /etc/apt/apt.conf.d/docker-clean; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends \
+        chromium \
+        chromium-driver \
+        fonts-liberation \
+        tzdata; \
+    if [ "$WITH_JAVA" = "true" ]; then \
+        apt-get install -y --no-install-recommends default-jre-headless; \
+    fi; \
+    chromium --version; \
+    chromedriver --version
+
+COPY requirements.txt /tmp/requirements.txt
+RUN pip install --requirement /tmp/requirements.txt && rm /tmp/requirements.txt
+
+# Run tests as an unprivileged user.
+RUN useradd --create-home --uid 1000 --shell /bin/bash tester
+USER 1000:1000
+WORKDIR /tests
+
+CMD ["pytest"]
